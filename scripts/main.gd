@@ -6,7 +6,8 @@ const World=preload("res://scripts/world.gd")
 const HUD=preload("res://scripts/hud.gd")
 const SAVE="user://district.wcs"
 const MODES=[1,3,8,24]
-const KEYS={KEY_B:"build",KEY_I:"stock",KEY_M:"map",KEY_F1:"help",KEY_P:"plan",KEY_T:"research",KEY_O:"trade",KEY_F5:"save",KEY_F9:"reload",KEY_G:"grid",KEY_H:"hide",KEY_R:"rotate",KEY_X:"erase",KEY_SPACE:"pause",KEY_HOME:"home",KEY_TAB:"book",KEY_F11:"fullscreen",KEY_F2:"stats",KEY_F3:"labels"}
+const BP=preload("res://sim/blueprints.gd")
+const KEYS={KEY_K:"prints",KEY_B:"build",KEY_I:"stock",KEY_M:"map",KEY_F1:"help",KEY_P:"plan",KEY_T:"research",KEY_O:"trade",KEY_F5:"save",KEY_F9:"reload",KEY_G:"grid",KEY_H:"hide",KEY_R:"rotate",KEY_X:"erase",KEY_SPACE:"pause",KEY_HOME:"home",KEY_TAB:"book",KEY_F11:"fullscreen",KEY_F2:"stats",KEY_F3:"labels"}
 var w=World.new()
 var hud=HUD.new()
 var sound=preload("res://scripts/sound.gd").new()
@@ -24,6 +25,9 @@ var labels:=false
 var book_filter:=""
 var query:=""
 var recipe:="pig"
+var form:=[]
+var anchor:=World.NONE
+var plan_name:=""
 var crumb:=[]
 var goal_override:={}
 var gallery:=0
@@ -113,6 +117,8 @@ func pick_tool(key:String,rid:=""):
 	change("")
 	w.selected=World.NONE
 	w.building=key
+	anchor=World.NONE
+	w.preview_plan.clear()
 	tool_recipe=rid
 	w.rotation_id=0
 	mpos=get_viewport().get_mouse_position()
@@ -256,12 +262,37 @@ func lay_track(end:Vector2i):
 			place(last_p)
 
 func place(p:Vector2i):
+	if w.building=="capture":
+		if not s.in_bounds(p):return
+		if anchor==World.NONE:
+			anchor=p
+			note("再点击矩形的对角，可保存最多 64 个设施。")
+			return
+		var form_copy=BP.capture(s,anchor,p)
+		if form_copy.is_empty() or form_copy.size()>64:
+			note("请框选 1 至 64 个设施。","error")
+			return
+		s.prints.append(form_copy)
+		pick_tool("")
+		change("prints")
+		page=(BP.PRESETS.size()+s.prints.size()-1)/6
+		note("已保存自定义图纸 %02d"%s.prints.size(),"save")
+		return
+	if w.building=="stamp":
+		var issue=BP.stamp(s,w.preview_plan,p)
+		if issue!="":
+			note(issue,"error")
+			return
+		w.reconcile()
+		pick_tool("")
+		note("整线已建成。请检查上游库存与供电。","build")
+		return
 	var erase=w.building=="erase"
 	var err=s.remove(p) if erase else s.build(w.building,p,tool_recipe,w.rotation_id)
 	if err!="":note(err,"error")
 	else:
 		sound.play("remove" if erase else "build")
-		if not erase and w.building!="rail":
+		if not erase and w.building!="rail" and not Input.is_key_pressed(KEY_SHIFT):
 			pick_tool("")
 			w.selected=p
 			if s.sites[p].dist<0:note("未联网。请在设施侧面铺设货轨，通往货运站。","error")
@@ -311,7 +342,30 @@ func act(action:String):
 			w.yaw=37
 			w.pitch=38.5
 			w.align()
-		"rotate":w.rotation_id=(w.rotation_id+1)%4
+		"rotate":
+			w.rotation_id=(w.rotation_id+1)%4
+			if w.building=="stamp":w.preview_plan=BP.transform(form,w.rotation_id)
+		"capture":
+			pick_tool("capture")
+			note("点击第一个角，此处将作为图纸定位点。")
+		"stamp":
+			if num<BP.PRESETS.size():
+				if BP.PRESETS[num][1]>s.level():return
+				plan_name=BP.PRESETS[num][0]
+				form=BP.PRESETS[num][3]
+			else:
+				plan_name="自定义 %02d"%(num-BP.PRESETS.size()+1)
+				form=s.prints[num-BP.PRESETS.size()]
+			pick_tool("stamp")
+			w.preview_plan=BP.transform(form,0)
+		"towers":
+			change("")
+			w.selected=World.NONE
+			w.focus=Vector3(0,2.8,-158)
+			w.zoom=28
+			w.pitch=30
+			w.yaw=20
+			w.align()
 		"erase":pick_tool("erase")
 		"cancel":pick_tool("")
 		"labels","music","sound","grid","detail_level","fullscreen":
@@ -327,7 +381,7 @@ func act(action:String):
 				settings.set_value("main",i,{"sound":sound.enabled,"music":sound.music,"grid":w.grid,"detail":w.fine,"labels":labels}[i])
 			settings.save("user://settings.cfg")
 		"page":page=clampi(page+num,0,hud.pages-1)
-		"build","stock","trade","stats","research","book","menu","help","settings","reload","map","recipes":
+		"prints","build","stock","trade","stats","research","book","menu","help","settings","reload","map","recipes":
 			if key=="reload" and not can_load:
 				note("尚无可读进度","error")
 				return

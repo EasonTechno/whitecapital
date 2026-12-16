@@ -10,7 +10,7 @@
 
 ## Gitee Go
 
-1. 在仓库的「流水线」中开通 Gitee Go。确认出现「白都桌面版」。如果平台没有自动读取文件，请新建流水线，在代码视图中使用 [whitecapital.yml](../.workflow/whitecapital.yml) 的内容，保存到主分支。若平台生成新文件名，请只启用一个副本，以免重复构建。
+1. 进入[本仓库的流水线开通页](https://gitee.com/EasonZYC/whitecapital/gitee_go/open?qt=path)，开通 Gitee Go。确认出现「白都桌面版」。如果平台没有自动读取文件，请新建流水线，在代码视图中使用 [whitecapital.yml](../.workflow/whitecapital.yml) 的内容，保存到主分支。若平台生成新文件名，请只启用一个副本，以免重复构建。
 2. 首次可以手动执行并查看构建历史。此后向 `main` 或 `master` 推送会触发流水线。使用 Python 构建环境，无需在仓库中配置个人令牌。
 3. 成功后在构建记录查看 `BUILD_ARTIFACT`，或在默认制品库查看 `whitecapital-desktop`。外层归档的 `dist` 目录含两个平台的压缩包和校验清单。存储受账户额度限制，按需清理旧构建。此流程不创建公开发行版。
 
@@ -32,7 +32,7 @@ python3 ci/build.py
 GODOT_BIN=/opt/godot/godot python3 ci/build.py
 ```
 
-脚本依次导入项目、运行 [冒烟测试](../tests/smoke.gd)、执行两个 Release 导出、检查可执行文件和资源包文件头、以无窗口模式启动 Linux 导出程序、压缩并读回校验。测试存档与游戏存档分开。Godot 进程返回失败或日志出现错误均会中止构建。Windows 版本需要在 Windows 主机上另做运行验证。
+脚本依次导入项目、运行 [冒烟测试](../tests/smoke.gd)、计划核算测试、蓝图测试、界面交互测试和十二章通关测试，再执行两个 Release 导出、检查可执行文件和资源包文件头、以无窗口模式启动 Linux 导出程序、压缩并读回校验。测试存档与游戏存档分开。Godot 进程返回失败或日志出现错误均会中止构建。Windows 版本需要在 Windows 主机上另做运行验证。
 
 ## 维护
 

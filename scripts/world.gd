@@ -39,7 +39,8 @@ var grid:=true
 var view_index:=0
 var visual_clock:=0.0
 var smoke_mesh=SphereMesh.new()
-var monument
+var towers=[]
+var preview_plan=[]
 
 func _ready():
 	add_child(cam)
@@ -86,7 +87,7 @@ func position_at(p:Vector2i)->Vector3:
 	return Vector3(p.x*4,0,p.y*4)
 
 func center_on(p:Vector2i):
-	focus=position_at(p)
+	focus=position_at(p)+Vector3.UP*1.35
 	align()
 
 func cell_at(screen:Vector2)->Vector2i:
@@ -148,7 +149,8 @@ func reset_layer():
 	cars.clear()
 	ores.clear()
 	ghost=null
-	monument=null
+	towers.clear()
+	preview_plan.clear()
 	hover=NONE
 	selected=NONE
 	building=""
@@ -226,7 +228,7 @@ func reconcile():
 			structures.erase(p)
 		if not structures.has(p):
 			var obj=models.create(key,layer,position_at(p))
-			obj.rotation.y=b.rot*PI*.5
+			obj.rotation.y=b.rot*PI*.5 if b.k!="rail" else 0.0
 			structures[p]=obj
 			add_steam(obj)
 	for p in sim.deposits:
@@ -241,7 +243,7 @@ func reconcile():
 		cars.clear()
 		for p in sim.sites:
 			var b=sim.sites[p]
-			if b.dist<2 or b.r=="" or cars.size()>=48:continue
+			if b.dist<2 or b.r=="":continue
 			var route=[position_at(p)]
 			var q=p
 			while sim.paths[q]!=q:
@@ -250,8 +252,12 @@ func reconcile():
 			var car=models.create("freight",layer,Vector3.ZERO)
 			car.scale=Vector3.ONE*.78
 			cars.append([car,b,route])
-		if sim.chapter>=12 and not monument:
-			monument=models.create("monument",layer,Vector3(-6,0,-169))
+		if sim.chapter>=12 and towers.is_empty():
+			# 18 freestanding towers along each of the four edges.
+			for i in range(18):
+				var t=(i-8.5)*17.8-2
+				for p in [Vector3(t,0,-165),Vector3(t,0,161),Vector3(-165,0,t),Vector3(161,0,t)]:
+					towers.append(models.create("monument",layer,p))
 
 func add_steam(obj):
 	var key=obj.get_meta("key")
@@ -282,11 +288,12 @@ func update_cursor():
 	var p=hover if building!="" or selected==NONE else selected
 	var valid=p!=NONE and sim.in_bounds(p)
 	var k="railx" if building=="rail" else building
+	if k in ["capture","stamp"]:k=""
 	if ghost and ghost.get_meta("key")!=k:
 		ghost.queue_free()
 		ghost=null
 	if not ghost and k!="" and k!="erase":ghost=models.create(k,layer,Vector3.ZERO,true)
-	var bad=building!="" and building!="erase" and sim.allowed(building,p)!=""
+	var bad=k!="" and k!="erase" and sim.allowed(building,p)!=""
 	pointer.visible=valid and not bad
 	cross.visible=valid and (bad or building=="erase")
 	pointer.position=position_at(p)
@@ -311,7 +318,8 @@ func draw_frame(dt:float):
 	visual_clock+=dt
 	reconcile()
 	update_cursor()
-	if monument:models.animate(monument,visual_clock)
+	for tower in towers:
+		if tower.position.distance_squared_to(focus)<16000:models.animate(tower,visual_clock)
 	for p in structures:
 		var b=sim.sites[p]
 		if b.k=="rail":continue
@@ -320,7 +328,7 @@ func draw_frame(dt:float):
 		var car=link[0]
 		var b=link[1]
 		var road=link[2]
-		car.visible=b.busy and b.rate>0
+		car.visible=b.busy and b.rate>0 and position_at(b.p).distance_squared_to(focus)<pow(zoom*1.8+b.dist*4,2)
 		if not car.visible:continue
 		var frac=clampf((b.t+sim._time_left*b.rate)/sim.duration(b),0,.9999)
 		var index=frac*(road.size()-1)

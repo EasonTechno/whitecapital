@@ -3,6 +3,8 @@ extends Control
 const C=preload("res://sim/catalog.gd")
 const F=preload("res://sim/factory.gd")
 const P=preload("res://sim/planner.gd")
+const BP=preload("res://sim/blueprints.gd")
+var plates={}
 const BODY=preload("res://art/text.otf")
 const BOLD=preload("res://art/bold.otf")
 const TYPE=preload("res://art/type.otf")
@@ -30,10 +32,10 @@ var hits=[]
 var input_box=LineEdit.new()
 var pages=1
 var hot=""
-var badge_rects=[]
-var scale_y=0.0
 
 func setup():
+	for id in C.BUILD:
+		plates[id]=load("res://art/plates/"+id+".webp")
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	add_child(input_box)
 	input_box.placeholder_text="搜索物料、工艺或设备"
@@ -144,7 +146,9 @@ func _draw():
 		fill((W-tw)/2,H-169,tw,42,INK)
 		center(g.toast,(W-tw)/2,H-158,tw,16,WHITE,BODY)
 	if g.panel=="" and not g.hidden_ui and not w.title and w.building!="" and w.hover!=w.NONE and hot=="":
-		var issue=s.allowed(w.building,w.hover,g.tool_recipe) if w.building!="erase" else ""
+		var issue=""
+		if w.building=="stamp":issue=BP.issue(s,w.preview_plan,w.hover)
+		elif w.building not in ["erase","capture"]:issue=s.allowed(w.building,w.hover,g.tool_recipe)
 		if issue!="":
 			var tw=BODY.get_string_size(issue,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x+22
 			var a=clampf(mx+18,14,W-tw-14)
@@ -205,6 +209,7 @@ func gallery():
 
 func district():
 	map_labels()
+	if w.building in ["stamp","capture"] and w.hover!=w.NONE:plot()
 	fill(0,0,W,69,WHITE)
 	hit("_",0,0,W,69)
 	line(0,69,W,69,INK,1.5)
@@ -281,7 +286,7 @@ func map_labels():
 			var pos=w.cam.unproject_position(w.position_at(p))
 			var text=s.name_of(ore)
 			var width=14*text.length()+16
-			if pos.x<0 or pos.x>W or pos.y<50 or pos.y>H:continue
+			if pos.x<0 or pos.x>W or pos.y<54 or pos.y>H-138:continue
 			var focus=w.building in ["mine","pump"] or w.hover==p or w.selected==p
 			fill(pos.x-width/2,pos.y+16,width,24,INK if focus else WHITE)
 			frame(pos.x-width/2,pos.y+16,width,24,INK if focus else LINE)
@@ -300,15 +305,16 @@ func goal_card():
 	var a=25
 	var b=94
 	var height=191+36*goal[2].size()
-	if s.chapter>=12:height=185
+	if s.chapter>=12:height=218
 	card(a,b,303,height)
 	hatch(a+20,b+24,6)
 	txt("城市工程   /   %02d  —  12"%mini(s.chapter+1,12),a+64,b+17,14,GREY,BOLD)
 	txt(goal[0] if s.chapter<12 else "气候塔已落成",a+19,b+44,29,INK,BOLD)
 	if s.chapter>=12:
 		para("环城工程已完工。你仍可以扩建工业区，承接新的订单。",a+20,b+92,258)
+		button("towers","前往环城塔群",a+20,b+158,260,40,true)
 		return
-	para(goal[1],a+20,b+91,269,15,DEEP,2)
+	para(goal[1],a+20,b+88,266,14,DEEP,2)
 	var row=b+146
 	for k in goal[2]:
 		var on=s.stock.get(k,0)
@@ -331,6 +337,16 @@ func tool_card():
 	var b=94
 	var k=w.building
 	card(a,b,315,223)
+	if k in ["capture","stamp"]:
+		txt("框选图纸" if k=="capture" else g.plan_name,a+20,b+14,24,INK,BOLD)
+		button("cancel","×",a+259,b+13,38,35)
+		if k=="capture":
+			para("点击矩形的第一个角，再点对角。第一格是定位点。最多保存 64 个设施。",a+20,b+64,271)
+		else:
+			para("整线 %d 个设施，造价 %d。白块为机器，黑块为货轨，交叉线代表冲突。"%[w.preview_plan.size(),BP.price(w.preview_plan)],a+20,b+64,271)
+			txt("R 旋转   %d°"%[w.rotation_id*90],a+20,b+142,15,INK,BOLD)
+		txt("左键确认    ·    右键取消",a+20,b+178,15,GREY)
+		return
 	var erase=k=="erase"
 	var name1="拆除工具" if erase else C.BUILD[k][0]
 	txt(name1,a+20,b+14,25,INK,BOLD)
@@ -395,7 +411,7 @@ func inspect_card():
 		button("remove","拆除  +%d"%d.paid,a+175,b+210,147,36)
 
 const POPUPS={
-	"build":"工业建设","stock":"中央仓库","book":"工艺手册","recipes":"选择工艺",
+	"prints":"整线图纸","build":"工业建设","stock":"中央仓库","book":"工艺手册","recipes":"选择工艺",
 	"research":"技术研究","map":"勘探图","stats":"运营监测","plan":"生产计划",
 	"trade":"城市订单","menu":"调度室","settings":"系统设置","help":"值班手册",
 	"overwrite":"重建工业区","reload":"读取进度","detail":"工艺详图","ending":"白都落成"
@@ -422,6 +438,7 @@ func popup():
 	list_y=y+112
 	match k:
 		"build":build_list()
+		"prints":print_list()
 		"stock":stock_list()
 		"book","recipes":recipe_list()
 		"detail":detail_page()
@@ -458,7 +475,8 @@ func small_panel(k):
 		for i in opts.size():button(opts[i][0],opts[i][1],a+32,b+116+65*i,426,51,i==0,18)
 	elif k=="ending":
 		para("第七十二座气候塔在环城线上合拢。白都第一次在旱季听见了雨声。\n\n生产用时 %s，累计完成 %d 批。"%[time_text(s.elapsed),s.finished],a+30,b+109,427,17,DEEP,5)
-		button("back","继续建设",a+29,b+238,431,42,true)
+		button("towers","查看塔群",a+29,b+238,203,42,true)
+		button("back","继续建设",a+252,b+238,208,42)
 	else:
 		para("新工业区将在下次保存时替换当前进度。" if k=="overwrite" else "读取上一次保存的工业区。尚未保存的操作将丢失。",a+30,b+125,415,18)
 		button("back","取消",a+29,b+230,204,48)
@@ -476,6 +494,7 @@ func headers(fields:Array,positions:Array,row:float):
 
 func build_list():
 	txt("选址后在设备面板切换工艺。加工车间必须与货站或连通的货轨相邻。",x+30,y+106,16,GREY)
+	button("prints","整线图纸   K",x+793,y+98,177,40,true)
 	var entries=slice(C.BUILD.keys(),12)
 	for i in entries.size():
 		var id=entries[i]
@@ -486,9 +505,10 @@ func build_list():
 		var on=hot=="tool:"+id and unlocked
 		fill(a,b,304,111,INK if on else (WHITE if unlocked else FOG))
 		frame(a,b,304,111,INK if unlocked else LINE)
-		txt(def[0],a+15,b+10,20,WHITE if on else (INK if unlocked else GREY),BOLD)
-		right(str(def[1])+" 资金" if unlocked else "第 %02d 章"%(def[3]+1),a+159,b+15,128,14,WHITE if on else GREY)
-		para(def[4],a+15,b+48,272,14,WHITE if on else DEEP,2)
+		txt(def[0],a+105,b+10,17,WHITE if on else (INK if unlocked else GREY),BOLD)
+		right(str(def[1])+" 资金" if unlocked else "%02d 章"%(def[3]+1),a+188,b+13,104,13,WHITE if on else GREY)
+		draw_texture_rect(plates[id],Rect2(a+4,b+9,94,94),false,Color.WHITE if unlocked else Color(1,1,1,.66))
+		para(def[4],a+105,b+41,190,13,WHITE if on else DEEP,3)
 		hit("tool:"+id,a,b,304,111)
 	txt("当前资金    %d        /        选中后按 R 旋转，右键取消。"%s.money,x+30,y+685,16,GREY)
 
@@ -543,7 +563,8 @@ func detail_page():
 	var ok=r[5]<=s.level()
 	txt(r[1],x+35,y+116,36,INK,BOLD)
 	txt("%s     /     %d 秒一批     /     %d kW     /     第 %02d 章开放"%[C.BUILD[r[0]][0],r[4],C.BUILD[r[0]][2],r[5]+1],x+35,y+181,17,GREY)
-	para(C.BUILD[r[0]][4],x+35,y+224,900,17)
+	para(C.BUILD[r[0]][4],x+35,y+224,690,17)
+	draw_texture_rect(plates[r[0]],Rect2(x+725,y+89,204,204),false)
 	for side in 2:
 		var a=x+35+side*500
 		var itemset=r[side+2]
@@ -706,7 +727,7 @@ func schedule_page():
 func manual():
 	var sections=[
 		["01    第一炉生铁","开局矿井和炉子已经运转。约 33 秒后，点击左上角交付 12 件生铁。数字键 1 至 4 调速，空格暂停。"],
-		["02    为货轨加一条支线","B 打开建造，货轨可按住拖画。车间要贴着货轨或货站，斜角无效。断网后原料仍留在车间。"],
+		["02    为货轨加一条支线","B 建造，K 选择整线图纸。货轨可按住拖画。车间要贴着货轨或货站，斜角无效。断网后原料仍留在车间。"],
 		["03    换轨工程","在 (2, −1) 开煤矿，(1, −1) 再建一炉炼钢。沿轨建锻压机和轧钢厂。点设备可切换工艺，或用 P 排产。"],
 		["04    自动排产","先备齐原料矿井、泵站和各类联网车间，计划按需换配方和限批。任务完成后可在 P 恢复连续生产。"],
 		["05    查看上游和积压","Tab 工艺册可输入中文或英文物料编号。I 查看库存，按保留量出售余料。O 用临时订单赚取资金。"],
@@ -719,3 +740,62 @@ func manual():
 		var b=y+115+floori(i/2.)*144
 		txt(sections[i][0],a,b,19,INK,BOLD)
 		para(sections[i][1],a,b+39,438,16,DEEP,4)
+
+func plot():
+	if w.building=="capture":
+		if g.anchor==w.NONE:return
+		var p=Vector2i(mini(g.anchor.x,w.hover.x),mini(g.anchor.y,w.hover.y))
+		var z=Vector2i(maxi(g.anchor.x,w.hover.x),maxi(g.anchor.y,w.hover.y))
+		var poly=PackedVector2Array()
+		for corner in [p,Vector2i(z.x+1,p.y),z+Vector2i.ONE,Vector2i(p.x,z.y+1),p]:
+			poly.append(w.cam.unproject_position(w.position_at(corner)-Vector3(2,0,2)))
+		draw_colored_polygon(poly,Color(0,0,0,.13))
+		draw_polyline(poly,INK,2.5,true)
+		return
+	for part in w.preview_plan:
+		var tile=w.hover+part[0]
+		var invalid=s.allowed(part[1],tile,part[2])!=""
+		var origin=w.position_at(tile)
+		var pts=PackedVector2Array()
+		for corner in [Vector3(-1.95,0,-1.95),Vector3(1.95,0,-1.95),Vector3(1.95,0,1.95),Vector3(-1.95,0,1.95),Vector3(-1.95,0,-1.95)]:
+			pts.append(w.cam.unproject_position(origin+corner))
+		draw_colored_polygon(pts,Color(0,0,0,.70) if part[1]=="rail" else Color(1,1,1,.75))
+		draw_polyline(pts,INK,2.0,true)
+		if invalid:
+			draw_line(pts[0],pts[2],INK,3,true)
+			draw_line(pts[1],pts[3],INK,3,true)
+		elif part[1]!="rail":
+			var middle=w.cam.unproject_position(origin)
+			var h=minf(90,H/w.zoom*2.8)
+			draw_texture_rect(plates[part[1]],Rect2(middle-Vector2.ONE*h*.5,Vector2.ONE*h),false)
+
+func print_list():
+	txt("先建设原料基地，再铺设产线。每张预制图都自带货运站。",x+31,y+110,16,GREY)
+	button("capture","框选自定义图纸",x+737,y+102,230,43,true)
+	var seq=slice(range(BP.PRESETS.size()+s.prints.size()),6)
+	for j in seq.size():
+		var i=seq[j]
+		var a=x+31+477*(j%2)
+		var b=y+174+floori(j/2.)*155
+		var index=i-BP.PRESETS.size()
+		var info=BP.PRESETS[i] if index<0 else ["自定义 %02d"%(index+1),0,"复制已建成的设备和工艺，不含升级、进度与库存。",s.prints[index]]
+		var plan=info[3]
+		var ok=info[1]<=s.level()
+		frame(a,b,456,140,INK if ok else LINE)
+		txt(info[0],a+143,b+11,19,DEEP if ok else GREY,BOLD)
+		para(info[2],a+143,b+43,298,14,DEEP,3)
+		txt("%d 资金"%BP.price(plan),a+143,b+104,15,GREY)
+		button("stamp:"+str(i),"选择" if ok else "第 %02d 章"%[info[1]+1],a+333,b+94,110,36,false,15,ok)
+		var lo=Vector2i.ZERO
+		var hi=Vector2i.ZERO
+		for e in plan:
+			lo=lo.min(e[0])
+			hi=hi.max(e[0])
+		var dims=hi-lo+Vector2i.ONE
+		var unit=minf(22,110./maxi(dims.x,dims.y))
+		for e in plan:
+			var q=Vector2(a+72,b+67)+(Vector2(e[0]-lo)-Vector2(dims-Vector2i.ONE)*.5)*unit
+			var v=unit*.42
+			fill(q.x-v,q.y-v,v*2,v*2,INK if e[1]=="rail" else (GREY if e[1]=="depot" else LINE))
+			if e[1]=="depot":cross(q.x,q.y,v*.65,WHITE)
+	txt("K 打开图纸    /    R 旋转    /    右键取消",x+33,y+685,15,GREY)

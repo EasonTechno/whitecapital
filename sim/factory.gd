@@ -25,6 +25,7 @@ var reserves := {}
 var upgrades := []
 var contracts := []
 var order := {}
+var prints := []
 var history := []
 var income := 0
 var chapter := 0
@@ -409,7 +410,7 @@ func _dispatch():
 
 func export_data()->Dictionary:
 	var out={"version":1}
-	for key in ["seed_id","sites","stock","made","sold","reserves","upgrades","contracts","order","history","income","chapter","money","elapsed","charge","finished","deliveries","_cursor","_time_left"]:
+	for key in ["seed_id","sites","stock","made","sold","reserves","upgrades","contracts","order","prints","history","income","chapter","money","elapsed","charge","finished","deliveries","_cursor","_time_left"]:
 		out[key]=get(key)
 	return out
 

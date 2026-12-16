@@ -84,6 +84,8 @@ def build(work):
     run(editor, "--import", env=env)
     run(editor, "--script", "res://tests/smoke.gd", env=test_env)
     run(editor, "--script", "res://tests/planner_test.gd", env=test_env)
+    run(editor, "--script", "res://tests/blueprints.gd", env=test_env)
+    run(editor, "--script", "res://tests/interaction.gd", env=dict(test_env, WHITE_CAPITAL_TEST="isolated"))
     run(editor, "--script", "res://tests/campaign.gd", env=test_env)
     archives = []
     for target, preset, filename in TARGETS:
