@@ -40,10 +40,21 @@ var press_at:=Vector2.ZERO
 var clock:=0.0
 var can_load:=false
 var mpos=Vector2.ZERO
+var gestures=preload("res://scripts/gestures.gd").new()
+var mobile:=false
+var touch_mode:=false
+var aim:=World.NONE
+var elbow:=false
+var rail_path:=[]
+var family:=0
+var project:=0
 var settings=ConfigFile.new()
 
 func _ready():
 	get_tree().auto_accept_quit=false
+	get_tree().quit_on_go_back=false
+	mobile=OS.has_feature("mobile") or DisplayServer.is_touchscreen_available() or "--mobile" in OS.get_cmdline_user_args()
+	touch_mode=mobile
 	if DisplayServer.get_name()!="headless":get_window().min_size=Vector2i(960,560)
 	add_child(w)
 	add_child(sound)
@@ -67,7 +78,7 @@ func _ready():
 func quality():
 	w.printing.visible=w.fine
 	w.light.shadow_enabled=w.fine
-	get_viewport().msaa_3d=Viewport.MSAA_4X if w.fine else Viewport.MSAA_DISABLED
+	get_viewport().msaa_3d=(Viewport.MSAA_2X if mobile else Viewport.MSAA_4X) if w.fine else Viewport.MSAA_DISABLED
 	w.paper.set_shader_parameter("grid",w.grid)
 
 func init_game(state):
@@ -85,6 +96,13 @@ func init_game(state):
 	sound.play("build")
 
 func _notification(what):
+	if what==NOTIFICATION_WM_GO_BACK_REQUEST and is_node_ready():
+		if hud.input_box.has_focus():hud.input_box.release_focus()
+		elif w.title and panel=="":get_tree().quit()
+		else:back()
+	if what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_FOCUS_OUT] and is_node_ready():
+		gestures.clear()
+		if mobile and not w.title:save()
 	if what==NOTIFICATION_WM_CLOSE_REQUEST:
 		if is_inside_tree() and not w.title and not save():return
 		get_tree().quit()
@@ -105,6 +123,7 @@ func note(line:String,cue:="click"):
 
 func change(key:String):
 	page=0
+	gestures.clear()
 	panel=key
 	query=""
 	hud.input_box.clear()
@@ -112,21 +131,27 @@ func change(key:String):
 	stroked=false
 	dragging=false
 	if key!="":hidden_ui=false
+	if key!="" and key!="gallery" and DisplayServer.get_name()!="headless":
+		hud.modulate.a=.5
+		create_tween().tween_property(hud,"modulate:a",1.0,.13).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 func pick_tool(key:String,rid:=""):
 	change("")
 	w.selected=World.NONE
 	w.building=key
+	w.preview_recipe=rid
+	aim=World.NONE
+	rail_path.clear()
 	anchor=World.NONE
 	w.preview_plan.clear()
 	tool_recipe=rid
 	w.rotation_id=0
 	mpos=get_viewport().get_mouse_position()
-	w.hover=w.cell_at(mpos)
+	w.hover=World.NONE if touch_mode else w.cell_at(mpos)
 	if key=="":return
 	if s.is_extractor(key):
 		note("选择对应的资源地块，矿层决定产物。","select")
-	elif key=="rail":note("按住左键连续铺轨，货轨必须通往货运站。","select")
+	elif key=="rail":note("点起点和终点，换向可调整拐点。" if touch_mode else "按住左键连续铺轨，货轨必须通往货运站。","select")
 
 func open_detail(id:String):
 	if not C.RECIPES.has(id):return
@@ -135,6 +160,9 @@ func open_detail(id:String):
 	change("detail")
 
 func back():
+	if gestures.radial:
+		gestures.clear()
+		return
 	if panel=="detail" and not crumb.is_empty():
 		var h=crumb.pop_back()
 		change(h[0])
@@ -146,6 +174,8 @@ func back():
 	elif panel=="gallery":
 		w.exhibit()
 		change("")
+	elif panel=="settings" and not w.title:change("menu")
+	elif panel=="confirm":change("")
 	elif panel!="":change("")
 	elif w.building!="":pick_tool("")
 	elif w.selected!=World.NONE:w.selected=World.NONE
@@ -157,6 +187,7 @@ func paused_now()->bool:
 
 func _process(dt):
 	clock+=dt
+	gestures.update(self,dt)
 	toast_timer=maxf(0.0,toast_timer-dt)
 	var active=not w.title and not paused_now()
 	if active:
@@ -176,7 +207,8 @@ func _process(dt):
 		if side!=0:
 			w.pitch=clampf(w.pitch+side*dt*36,22,78)
 			w.align()
-		if hud.target(mpos)=="" and not moving:w.hover=w.cell_at(mpos)
+		if touch_mode:w.hover=aim if w.building!="" else World.NONE
+		elif hud.target(mpos)=="" and not moving:w.hover=w.cell_at(mpos)
 		else:w.hover=World.NONE
 	sound.ambience(.32 if w.title else (minf(1.,float(s.running)*.08) if active else 0.0))
 	w.draw_frame(dt if w.title or active else 0.0)
@@ -184,6 +216,12 @@ func _process(dt):
 
 func _input(e):
 	if not is_node_ready():return
+	if e is InputEventScreenDrag or e is InputEventScreenTouch:
+		if gestures.handle(self,e):get_viewport().set_input_as_handled()
+		return
+	if e is InputEventMouseButton or (e is InputEventMouseMotion and e.relative.length()>1):
+		if e.device==InputEvent.DEVICE_ID_EMULATION or not gestures.fingers.is_empty():return
+		touch_mode=false
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode==KEY_ESCAPE:
 			if hud.input_box.has_focus():hud.input_box.release_focus()
@@ -227,7 +265,8 @@ func _input(e):
 	if e.button_index not in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_MIDDLE]:return
 	if e.pressed:
 		if id!="":
-			if id!="_":act(id)
+			if id=="map_point":act(hud.pin_at(mpos))
+			elif id not in ["_","search"]:act(id)
 			return
 		if w.title and panel!="gallery":return
 		if panel!="" and panel!="gallery":
@@ -304,8 +343,62 @@ func act(action:String):
 	var arg=parts[1] if parts.size()>1 else ""
 	var num=int(arg)
 	var b=s.sites.get(w.selected)
-	if key!="page":sound.play("click")
+	if key!="page" and key!="wheel":sound.play("click")
 	match key:
+		"family":
+			family=num
+			page=0
+		"gallery_line":
+			gallery=num*21
+			act("gallery:0")
+		"project":project=num
+		"project_print":
+			if s.projects[project]<4:act("stamp:"+str(BP.CITY_PRESETS.size()+project*4+s.projects[project]))
+		"project_plan":
+			var step=s.milestone(project)
+			if step:
+				goal_override=step[2].duplicate()
+				stocked=true
+				change("plan")
+		"handover":
+			var step=s.milestone(project)
+			if s.handover(project):
+				note("交付完成   +%d  资金"%step[3],"reward")
+				save()
+			else:note("请检查章节和交付库存。","error")
+		"commit":commit_aim()
+		"bend":
+			elbow=not elbow
+			if aim!=World.NONE:set_aim(aim)
+		"retarget":
+			anchor=World.NONE
+			rail_path.clear()
+			aim=World.NONE
+		"yaw":
+			w.yaw+=num
+			w.align()
+		"tilt":
+			w.pitch=38.5 if w.pitch>50 else 71.0
+			w.align()
+		"next_speed":act("speed:"+str(MODES[(MODES.find(speed)+1)%MODES.size()]))
+		"wheel":
+			var target=gestures.tile
+			gestures.clear()
+			match arg:
+				"rail","erase":
+					pick_tool(arg)
+					set_aim(target)
+				"copy":
+					if s.sites.has(target):
+						var obj=s.sites[target]
+						pick_tool(obj.k,obj.r)
+						w.rotation_id=obj.rot
+				"inspect":w.selected=target
+				_:act(arg)
+		"duplicate":
+			if b:
+				pick_tool(b.k,b.r)
+				w.rotation_id=b.rot
 		"start":
 			if can_load:change("overwrite")
 			else:init_game(F.new(randi()))
@@ -381,7 +474,7 @@ func act(action:String):
 				settings.set_value("main",i,{"sound":sound.enabled,"music":sound.music,"grid":w.grid,"detail":w.fine,"labels":labels}[i])
 			settings.save("user://settings.cfg")
 		"page":page=clampi(page+num,0,hud.pages-1)
-		"prints","build","stock","trade","stats","research","book","menu","help","settings","reload","map","recipes":
+		"projects","prints","build","stock","trade","stats","research","book","menu","help","settings","reload","map","recipes":
 			if key=="reload" and not can_load:
 				note("尚无可读进度","error")
 				return
@@ -433,7 +526,10 @@ func act(action:String):
 			if C.BUILD[arg][3]<=s.level():pick_tool(arg)
 			else:note("第 %02d 章解锁这项设施。"%(1+C.BUILD[arg][3]),"error")
 		"make":
-			if C.RECIPES[arg][5]<=s.level():pick_tool(C.RECIPES[arg][0],arg)
+			if C.RECIPES[arg][5]<=s.level():
+				var pos=w.selected
+				pick_tool(C.RECIPES[arg][0],arg)
+				if touch_mode and s.deposits.get(pos)==arg:set_aim(pos)
 			else:note("工艺尚未解锁。","error")
 		"detail":open_detail(arg)
 		"source":
@@ -465,6 +561,9 @@ func act(action:String):
 			if b and s.enhance(b):note("设备提速完成","research")
 			else:note("请先补齐升级所需的零件。","error")
 		"remove":
+			if b:change("confirm")
+		"scrap":
+			change("")
 			if b:
 				var err=s.remove(w.selected)
 				if err!="":note(err,"error")
@@ -475,6 +574,7 @@ func act(action:String):
 		"deselect":w.selected=World.NONE
 		"focus":
 			var p=arg.split(",")
+			if w.building!="":pick_tool("")
 			w.selected=Vector2i(int(p[0]),int(p[1]))
 			w.center_on(w.selected)
 			w.zoom=15
@@ -484,3 +584,50 @@ func act(action:String):
 			var p=arg.split(",")
 			w.center_on(Vector2i(int(p[0]),int(p[1])))
 			change("")
+
+## Mobile track laying is an atomic orthogonal polyline. Re-tap the end
+## or change bend preference to reroute before committing any money.
+func set_aim(p:Vector2i):
+	aim=p
+	if w.building=="rail":
+		if anchor==World.NONE:anchor=aim
+		rail_path.clear()
+		var cursor=anchor
+		rail_path.append(cursor)
+		for axis in 2:
+			var k=1-axis if elbow else axis
+			while cursor[k]!=aim[k]:
+				cursor[k]+=signi(aim[k]-cursor[k])
+				rail_path.append(cursor)
+	w.hover=aim
+
+func rail_check()->String:
+	var count=0
+	for p in rail_path:
+		if not s.in_bounds(p):return "超出工业区"
+		if s.sites.has(p):
+			if s.sites[p].k not in ["rail","depot"]:return "线路穿过车间，请换拐点"
+		else:count+=1
+	if s.money<count*C.BUILD.rail[1]:return "资金不足"
+	return ""
+
+func commit_aim():
+	if aim==World.NONE:return
+	if w.building=="rail":
+		var err=rail_check()
+		if err!="":
+			note(err,"error")
+			return
+		for p in rail_path:
+			if not s.sites.has(p):
+				s._add("rail",p)
+				s.money-=C.BUILD.rail[1]
+		s.network()
+		sound.play("build")
+		w.reconcile()
+		anchor=World.NONE
+		rail_path.clear()
+		aim=World.NONE
+	else:
+		place(aim)
+		if w.building=="erase":aim=World.NONE

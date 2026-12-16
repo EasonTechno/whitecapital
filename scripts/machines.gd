@@ -17,6 +17,7 @@ func block(file:FileAccess)->PackedByteArray:
 
 func load_model(key:String)->Array:
 	if cache.has(key):return cache[key]
+	if cache.size()>=32:cache.erase(cache.keys().front())
 	var file=FileAccess.open("res://art/"+key+".bin",FileAccess.READ)
 	if file==null:
 		push_error("Missing mesh: "+key)

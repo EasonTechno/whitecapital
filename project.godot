@@ -3,7 +3,7 @@ config_version=5
 
 [application]
 config/name="白都 WhiteCapital"
-config/version="0.1.0"
+config/version="0.2.0"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="WhiteCapital"
 run/main_scene="res://main.tscn"
@@ -18,7 +18,14 @@ window/size/window_width_override=1440
 window/size/window_height_override=900
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
+window/handheld/orientation=0
+[input_devices]
+pointing/emulate_mouse_from_touch=false
+pointing/emulate_touch_from_mouse=false
 [rendering]
+textures/vram_compression/import_etc2_astc=true
+lights_and_shadows/directional_shadow/size.mobile=2048
+anti_aliasing/quality/msaa_3d.mobile=1
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 environment/defaults/default_clear_color=Color(0.935, 0.935, 0.935, 1)

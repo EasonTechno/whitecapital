@@ -11,6 +11,7 @@ func run():
 	for i in 5:await process_frame
 	var args=OS.get_cmdline_user_args()
 	for item in args:
+		if item=="--mobile":continue
 		if item!="title":obj.act(item)
 		for i in 3:await process_frame
 		await RenderingServer.frame_post_draw

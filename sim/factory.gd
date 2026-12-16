@@ -27,6 +27,7 @@ var contracts := []
 var order := {}
 var prints := []
 var history := []
+var projects := [0,0,0,0]
 var income := 0
 var chapter := 0
 var money := 1000
@@ -237,7 +238,9 @@ func duration(b:Dictionary)->float:
 	if b.k=="generator":return d
 	var mult=(1.0+0.5*b.lv)*(1.0+(0.25 if 2 in upgrades else 0.0)+(0.25 if 6 in upgrades else 0.0))
 	if 3 in upgrades and is_extractor(b.k):mult*=1.5
-	return d/mult+maxi(0,b.dist-1)*(0.11 if 0 in upgrades else 0.2)
+	if projects[0]==4 and is_extractor(b.k):mult*=1.25
+	var transit=maxi(0,b.dist-1)*(0.11 if 0 in upgrades else 0.2)
+	return d/mult+transit*(.5 if projects[1]==4 else 1.0)
 
 func speed_of(b:Dictionary)->float:
 	if b.k=="turbine":return 1.0
@@ -270,7 +273,7 @@ func tick():
 				b.status="停机"
 				continue
 			if b.k=="turbine":
-				supply+=180 if 5 in upgrades else 120
+				supply+=wind_kw()
 				b.status="供电"
 				b.rate=1.0
 				b.age+=STEP
@@ -323,8 +326,24 @@ func tick():
 			history.append([int(elapsed),finished,income,demand,supply,money])
 			if history.size()>90:history.pop_front()
 
+func wind_kw()->int:
+	return (180 if 5 in upgrades else 120)*(1.5 if projects[3]==4 else 1.0)
+
+func milestone(idx:int)->Array:
+	var stages=C.PROJECTS[idx][2]
+	return stages[projects[idx]] if projects[idx]<stages.size() else []
+
+func handover(idx:int)->bool:
+	if idx<0 or idx>=projects.size():return false
+	var stage=milestone(idx)
+	if not stage or stage[1]>level() or not have(stage[2]):return false
+	transfer(stage[2],-1)
+	money+=stage[3]
+	projects[idx]+=1
+	return true
+
 func unit_price(k:String)->int:
-	return ceili(C.GOODS[k][1]*(1.25 if 4 in upgrades else 1.0))
+	return ceili(C.GOODS[k][1]*(1.25 if 4 in upgrades else 1.0)*(1.2 if projects[2]==4 else 1.0))
 
 func sell(k:String,n:int)->int:
 	n=mini(stock.get(k,0),n)
@@ -410,7 +429,7 @@ func _dispatch():
 
 func export_data()->Dictionary:
 	var out={"version":1}
-	for key in ["seed_id","sites","stock","made","sold","reserves","upgrades","contracts","order","prints","history","income","chapter","money","elapsed","charge","finished","deliveries","_cursor","_time_left"]:
+	for key in ["seed_id","projects","sites","stock","made","sold","reserves","upgrades","contracts","order","prints","history","income","chapter","money","elapsed","charge","finished","deliveries","_cursor","_time_left"]:
 		out[key]=get(key)
 	return out
 

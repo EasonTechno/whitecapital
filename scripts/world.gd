@@ -1,7 +1,7 @@
 extends Node3D
 const Machines=preload("res://scripts/machines.gd")
 const F=preload("res://sim/factory.gd")
-const EXHAUST={"smelter":Vector3(-.964,5.11,-1.374),"generator":Vector3(-.798,4.03,-.762),
+const EXHAUST={"sinterbelt":Vector3(1.326,4.6,-1.213),"forgehamm":Vector3(0,5.82,-.14),"smelter":Vector3(-.964,5.11,-1.374),"generator":Vector3(-.798,4.03,-.762),
 	"refinery":Vector3(.12,3.85,-1.58),"chemical":Vector3(1.12,3.04,-.86),
 	"kiln":Vector3(-1.35,3.98,-1.25),"recycler":Vector3(-1.41,2.7,-1.42)}
 const NONE=Vector2i(10000,10000)
@@ -33,6 +33,7 @@ var last_zoom:=0.0
 var selected:=NONE
 var hover:=NONE
 var building:=""
+var preview_recipe:=""
 var rotation_id:=0
 var fine:=true
 var grid:=true
@@ -293,7 +294,7 @@ func update_cursor():
 		ghost.queue_free()
 		ghost=null
 	if not ghost and k!="" and k!="erase":ghost=models.create(k,layer,Vector3.ZERO,true)
-	var bad=k!="" and k!="erase" and sim.allowed(building,p)!=""
+	var bad=k!="" and k!="erase" and sim.allowed(building,p,preview_recipe)!=""
 	pointer.visible=valid and not bad
 	cross.visible=valid and (bad or building=="erase")
 	pointer.position=position_at(p)

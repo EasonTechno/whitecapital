@@ -26,7 +26,7 @@ def run(binary, *args, env, cwd=ROOT):
         [binary, "--headless", *args], env=env, cwd=cwd, timeout=300,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
     )
-    print(result.stdout, flush=True)
+    print("\n".join(line for line in result.stdout.splitlines() if not line.startswith("ADDING: ")), flush=True)
     result.check_returncode()
     # Some script and export errors still yield a zero exit status in Godot.
     if re.search(r"(?:ERROR|SCRIPT ERROR|Parse Error):", result.stdout):
@@ -66,27 +66,34 @@ def package(folder, archive):
             raise RuntimeError(f"ZIP checksum failed: {archive.name}")
 
 
-def build(work):
+def prepare(work, env, android=False):
     if not (ROOT / "project.godot").is_file() or not (ROOT / "tests/smoke.gd").is_file():
         raise FileNotFoundError("Expected project.godot and tests/smoke.gd")
-    env = dict(os.environ, GODOT_SILENCE_ROOT_WARNING="1")
-    env.update(XDG_CONFIG_HOME=str(work / "config"), XDG_CACHE_HOME=str(work / "cache"))
+    env.update(GODOT_SILENCE_ROOT_WARNING="1", XDG_CONFIG_HOME=str(work / "config"),
+               XDG_CACHE_HOME=str(work / "cache"))
     if env.get("GODOT_BIN"):
         editor = Path(env["GODOT_BIN"]).resolve()
     else:
         env["XDG_DATA_HOME"] = str(work)
-        editor = install(work)
+        editor = install(work, android=android)
     version = subprocess.check_output([editor, "--version"], env=env, text=True).strip()
     if not version.startswith("4.5.1.stable."):
         raise RuntimeError(f"Expected Godot 4.5.1 stable, got {version}")
+    subprocess.run([sys.executable, "ci/check_models.py"], cwd=ROOT, env=env, check=True)
     # Keep any test saves separate from normal user:// data.
     test_env = dict(env, XDG_DATA_HOME=str(work / "saves"))
     run(editor, "--import", env=env)
-    run(editor, "--script", "res://tests/smoke.gd", env=test_env)
-    run(editor, "--script", "res://tests/planner_test.gd", env=test_env)
-    run(editor, "--script", "res://tests/blueprints.gd", env=test_env)
-    run(editor, "--script", "res://tests/interaction.gd", env=dict(test_env, WHITE_CAPITAL_TEST="isolated"))
-    run(editor, "--script", "res://tests/campaign.gd", env=test_env)
+    for name in ("smoke", "planner_test", "blueprints", "projects", "production", "campaign"):
+        run(editor, "--script", f"res://tests/{name}.gd", env=test_env)
+    for name in ("interaction", "mobile"):
+        isolated = dict(test_env, WHITE_CAPITAL_TEST="isolated", XDG_DATA_HOME=str(work / name))
+        run(editor, "--script", f"res://tests/{name}.gd", env=isolated)
+    return editor, test_env
+
+
+def build(work):
+    env = dict(os.environ)
+    editor, test_env = prepare(work, env)
     archives = []
     for target, preset, filename in TARGETS:
         folder = work / target

@@ -193,12 +193,27 @@ def plinth(m):
             m.box((1.804*i,.242,j*.12),(.13,.009,.068),50,0,(0,28,0))
 
 if __name__=='__main__':
-    import works,advanced,land
+    import works,advanced,land,quarry,atelier,fluid,precision,json
     models='mine smelter press mill generator pump washer depot refinery chemical kiln wire assembler circuit lab motor turbine shipyard recycler battery'.split()
+    new_lines={
+        quarry: 'jawcrusher vibrascreen conebreaker ballmill classifier magnet flotation thickener filterpress pelletizer sinterbelt cokeoven arcsteel ladle caster forgehamm extruder railbend galvanizer cutbench shotblast'.split(),
+        atelier: 'lathe planer drillpress broach hobber grinder boringmill slotter threader springcoil turret shear wheelform stampline welder robohand balancer cmm cranebay bogie locomotive'.split(),
+        fluid: 'clarifier aerator membraneplant crystallizer centrifuge dryer mixer pulverizer glassmelt floatbath fiberdraw kneader calendar vulcanizer injection blowmold loom braider papermill printer packer'.split(),
+        precision: 'dynbench transformer porcelain capacitor spotweld puller wiresaw lapping stepper bonder pickplace reflow pcbtest lensgrind vacuumcoater spectro interferometer heliostat tracker planetarium airship'.split(),
+    }
+    by_id={key:module for module,line in new_lines.items() for key in line}
+    assert len(by_id)==84
+    models+=list(by_id)
+    stats={}
     for name in sys.argv[1:] or models+land.NAMES:
         m=Model()
         if name in models:plinth(m)
         if name in land.NAMES:land.create(m,name)
+        elif name in by_id:getattr(by_id[name],name)(m)
         elif hasattr(works,name):getattr(works,name)(m)
         else:getattr(advanced,name)(m)
         m.write(name)
+
+        stats[name]=[m.solids,sum(len(g.ix)//3 for g in m.groups),len(m.groups)-1]
+    if len(sys.argv)==1:
+        (ROOT/'art'/'specs.json').write_text(json.dumps(stats,indent=1)+'\n')

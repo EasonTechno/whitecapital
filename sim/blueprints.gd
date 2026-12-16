@@ -2,7 +2,7 @@ extends RefCounted
 ## 每件记录为 [相对格坐标, 设施 ID, 工艺 ID, 四分之一转角]。预制图以货站为原点。
 const C = preload("res://sim/catalog.gd")
 
-const PRESETS = [
+const CITY_PRESETS = [
 	["风炉小站", 0, "送入铁矿，独立供电炼出生铁。左右留有扩线口。", [
 		[Vector2i(0, 0), "depot", "", 0],
 		[Vector2i(0, -1), "smelter", "pig", 0],
@@ -176,6 +176,49 @@ const PRESETS = [
 		[Vector2i(1, 3), "turbine", "", 0],
 	]],
 ]
+
+
+## Each side project includes a production module for each of its deliveries.
+## Turn the recipe list into a two-sided yard and size wind power for peak load.
+static var PRESETS := _all_plans()
+
+static func _all_plans() -> Array:
+	var result := CITY_PRESETS.duplicate()
+	var kinds := C.BUILD.keys()
+	var transitions := [0,3,9,15,21]
+	var extras := [["zinc","steel_portal"],[],["bottle","roller"],["gasbag"]]
+	for family in C.PROJECTS.size():
+		var project: Array = C.PROJECTS[family]
+		for stage_id in 4:
+			var stage: Array = project[2][stage_id]
+			var jobs := []
+			for i in range(transitions[stage_id],transitions[stage_id+1]):
+				var kind: String = kinds[(family+1)*21+i]
+				for id in C.RECIPES:
+					if C.RECIPES[id][0]==kind:
+						jobs.append(id)
+						break
+			if stage_id==3:
+				jobs.append_array(extras[family])
+			var components := []
+			var load_kw := 0
+			for id in jobs:
+				var kind: String = C.RECIPES[id][0]
+				components.append([kind,id])
+				load_kw += C.BUILD[kind][2]
+			for i in ceili(float(load_kw)/abs(C.BUILD.turbine[2])):
+				components.append(["turbine",""])
+			var plan := [[Vector2i.ZERO,"depot","",0]]
+			for j in components.size():
+				var row := -1 if j%2==0 else 1
+				# Place successive pairs on opposite sides of the common track.
+				var col := floori(j*.5)-floori(components.size()*.25)
+				if col!=0 and j%2==0:
+					plan.append([Vector2i(col,0),"rail","",0])
+				plan.append([Vector2i(col,row),components[j][0],components[j][1],0 if row==-1 else 2])
+			var label := "%s  %02d" % [project[0],stage_id+1]
+			result.append([label,stage[1],stage[0]+"。"+stage[4],plan])
+	return result
 
 
 ## 包含首尾两格。倒向框选时同样保留第一次点击的锚点。

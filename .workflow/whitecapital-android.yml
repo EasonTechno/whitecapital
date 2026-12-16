@@ -1,0 +1,34 @@
+version: '1.0'
+name: whitecapital-android
+displayName: 白都 Android 试玩版
+triggers:
+  push:
+    branches:
+      precise:
+        - main
+        - master
+stages:
+  - stage:
+    name: android
+    displayName: Android ARM64 测试与打包
+    strategy: fast
+    trigger: auto
+    steps:
+      - step: build@python
+        name: build_android
+        displayName: 导出、签名并验证 APK
+        pythonVersion: '3.9'
+        commands:
+          - python3 ci/android.py
+        artifacts:
+          - name: ANDROID_ARTIFACT
+            path:
+              - ./dist/WhiteCapital-Android-arm64-v8a.apk
+              - ./dist/WhiteCapital-Android-arm64-v8a.apk.sha256
+      - step: publish@general_artifacts
+        name: archive_android
+        displayName: 保存 APK 与校验清单
+        dependsOn: build_android
+        dependArtifact: ANDROID_ARTIFACT
+        artifactRepository: default
+        artifactName: whitecapital-android
