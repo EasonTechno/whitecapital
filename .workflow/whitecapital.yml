@@ -1,0 +1,33 @@
+version: '1.0'
+name: whitecapital
+displayName: 白都桌面版
+triggers:
+  push:
+    branches:
+      precise:
+        - main
+        - master
+stages:
+  - stage:
+    name: desktop
+    displayName: 测试与导出
+    strategy: fast
+    trigger: auto
+    steps:
+      - step: build@python
+        name: build_desktop
+        displayName: Godot 4.5.1 · Windows 和 Linux
+        pythonVersion: '3.9'
+        commands:
+          - python3 ci/build.py
+        artifacts:
+          - name: BUILD_ARTIFACT
+            path:
+              - ./dist
+      - step: publish@general_artifacts
+        name: archive_desktop
+        displayName: 保存桌面版与校验清单
+        dependsOn: build_desktop
+        dependArtifact: BUILD_ARTIFACT
+        artifactRepository: default
+        artifactName: whitecapital-desktop
